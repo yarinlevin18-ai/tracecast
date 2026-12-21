@@ -3,6 +3,7 @@ import { getAdminClient, SharingNotConfigured } from "@/lib/supabase/admin";
 import { uploadTrace, type StoreClient } from "@/lib/share/store";
 import { checkAndRecordShare, hashIp, type LimitClient } from "@/lib/share/ratelimit";
 import { MAX_TRACE_BYTES, ValidationError, validateTrace } from "@/lib/share/validate";
+import { redactTrace } from "@/lib/share/redact";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -34,6 +35,9 @@ export async function POST(req: Request) {
     if (err instanceof ValidationError) return NextResponse.json({ error: err.message }, { status: 400 });
     throw err;
   }
+  // The share dialog redacts in the browser, but a direct POST skips it, so
+  // the server applies the same patterns before anything is stored.
+  trace = redactTrace(trace).trace;
 
   let client: StoreClient;
   try {

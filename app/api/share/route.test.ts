@@ -47,6 +47,20 @@ describe("POST /api/share", () => {
     expect(uploadTrace).toHaveBeenCalledWith({}, expect.objectContaining({ title: "Hello" }), { expiresInDays: 30 });
   });
 
+  it("redacts secrets on the server before storing", async () => {
+    uploadTrace.mockResolvedValue({ id: "AbCdEfGhIjKl", expiresAt: null });
+    const leaky = {
+      ...trace,
+      title: "deploy with sk-abcdefghijklmnopqrstuvwx",
+      steps: [{ ...trace.steps[0], text: "key AKIAABCDEFGHIJKLMNOP in /Users/someone/app" }],
+    };
+    const res = await post({ trace: leaky, expiresInDays: null });
+    expect(res.status).toBe(201);
+    const stored = uploadTrace.mock.calls[0][1];
+    expect(stored.title).toBe("deploy with sk-REDACTED");
+    expect(stored.steps[0].text).toBe("key AKIA-REDACTED in /Users/dev/app");
+  });
+
   it("rejects invalid traces with 400", async () => {
     const res = await post({ trace: { nope: true } });
     expect(res.status).toBe(400);
