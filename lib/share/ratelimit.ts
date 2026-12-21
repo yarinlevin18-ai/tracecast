@@ -23,18 +23,23 @@ export function hashIp(ip: string, salt: string): string {
 
 /**
  * Counts this network's shares in the last hour and records the new one.
- * Fails open: if Supabase cannot answer, sharing still works and the failure
- * is logged, because a broken limiter should not take the product down.
+ * Fails closed: if Supabase cannot answer the count, the share is refused
+ * (reason "unavailable") and the failure is logged, so an outage cannot turn
+ * into unlimited anonymous uploads.
  */
-export async function checkAndRecordShare(client: LimitClient, ipHash: string, now: Date = new Date()): Promise<{ allowed: boolean; remaining: number }> {
+export async function checkAndRecordShare(
+  client: LimitClient,
+  ipHash: string,
+  now: Date = new Date()
+): Promise<{ allowed: boolean; remaining: number; reason?: "limited" | "unavailable" }> {
   const since = new Date(now.getTime() - SHARE_WINDOW_MS).toISOString();
   const { count, error } = await client.from(TABLE).select("id", { count: "exact", head: true }).eq("ip_hash", ipHash).gte("created_at", since);
   if (error) {
-    console.error("share limit lookup failed", error.message);
-    return { allowed: true, remaining: SHARE_LIMIT };
+    console.error("share limit lookup failed, refusing the share", error.message);
+    return { allowed: false, remaining: 0, reason: "unavailable" };
   }
   const used = count ?? 0;
-  if (used >= SHARE_LIMIT) return { allowed: false, remaining: 0 };
+  if (used >= SHARE_LIMIT) return { allowed: false, remaining: 0, reason: "limited" };
   const ins = await client.from(TABLE).insert({ ip_hash: ipHash });
   if (ins.error) console.error("share limit record failed", ins.error.message);
   return { allowed: true, remaining: SHARE_LIMIT - used - 1 };

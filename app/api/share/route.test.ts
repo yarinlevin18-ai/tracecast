@@ -104,7 +104,7 @@ describe("POST /api/share", () => {
   });
 
   it("answers 429 when the rate limit is exceeded", async () => {
-    checkAndRecordShare.mockResolvedValue({ allowed: false, remaining: 0 });
+    checkAndRecordShare.mockResolvedValue({ allowed: false, remaining: 0, reason: "limited" });
     const res = await post({ trace, expiresInDays: null });
     expect(res.status).toBe(429);
     expect(typeof (await res.json()).error).toBe("string");
@@ -121,5 +121,24 @@ describe("POST /api/share", () => {
       })
     );
     expect(checkAndRecordShare).toHaveBeenCalledWith(expect.anything(), hashIp("203.0.113.9", "tracecast"));
+  });
+
+  it("prefers the Vercel client ip header over x-forwarded-for", async () => {
+    uploadTrace.mockResolvedValue({ id: "AbCdEfGhIjKl", expiresAt: null });
+    await POST(
+      new Request("http://localhost/api/share", {
+        method: "POST",
+        body: JSON.stringify({ trace, expiresInDays: null }),
+        headers: { "content-type": "application/json", "x-vercel-forwarded-for": "198.51.100.7", "x-forwarded-for": "203.0.113.9" },
+      })
+    );
+    expect(checkAndRecordShare).toHaveBeenCalledWith(expect.anything(), hashIp("198.51.100.7", "tracecast"));
+  });
+
+  it("answers 503 when the rate limiter cannot answer", async () => {
+    checkAndRecordShare.mockResolvedValue({ allowed: false, remaining: 0, reason: "unavailable" });
+    const res = await post({ trace, expiresInDays: null });
+    expect(res.status).toBe(503);
+    expect(uploadTrace).not.toHaveBeenCalled();
   });
 });

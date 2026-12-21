@@ -10,6 +10,16 @@ export const maxDuration = 30;
 
 const EXPIRY_CHOICES = new Set([7, 30]);
 
+/**
+ * The client address for the rate limiter. Vercel sets x-vercel-forwarded-for
+ * and x-real-ip from the connection, so those are preferred; x-forwarded-for
+ * is a fallback for other hosts, and only its first value is used.
+ */
+function clientIp(req: Request): string {
+  const first = (h: string) => req.headers.get(h)?.split(",")[0]?.trim() || "";
+  return first("x-vercel-forwarded-for") || first("x-real-ip") || first("x-forwarded-for") || "unknown";
+}
+
 export async function POST(req: Request) {
   const contentLength = Number(req.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > MAX_TRACE_BYTES) {
@@ -48,11 +58,11 @@ export async function POST(req: Request) {
     throw err;
   }
 
-  // Vercel sets x-real-ip from the connection and rewrites x-forwarded-for, so
-  // neither can be spoofed there; behind another proxy, check its behaviour.
-  const ip = req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  const limit = await checkAndRecordShare(client as unknown as LimitClient, hashIp(ip, process.env.SHARE_IP_SALT || "tracecast"));
+  const limit = await checkAndRecordShare(client as unknown as LimitClient, hashIp(clientIp(req), process.env.SHARE_IP_SALT || "tracecast"));
   if (!limit.allowed) {
+    if (limit.reason === "unavailable") {
+      return NextResponse.json({ error: "Sharing is briefly unavailable. Try again in a minute." }, { status: 503 });
+    }
     return NextResponse.json({ error: "Too many shares from this network. Try again in an hour." }, { status: 429 });
   }
 
