@@ -57,5 +57,7 @@ absolute image URLs.
 ## Deploy
 
 Vercel, framework preset Next.js, with `SUPABASE_URL`,
-`SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL` and optionally
-`SHARE_IP_SALT` set for Production.
+`SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `CRON_SECRET` and
+optionally `SHARE_IP_SALT` set for Production. `vercel.json` schedules
+`/api/cron/cleanup` daily; it deletes expired shares and their files, and
+refuses any call without `Authorization: Bearer $CRON_SECRET`.

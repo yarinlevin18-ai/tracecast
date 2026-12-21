@@ -50,12 +50,16 @@ describe("checkAndRecordShare", () => {
 
   it("refuses without recording once the limit is reached", async () => {
     const f = fake(SHARE_LIMIT);
-    expect(await checkAndRecordShare(f.client, "h", now)).toEqual({ allowed: false, remaining: 0 });
+    expect(await checkAndRecordShare(f.client, "h", now)).toEqual({ allowed: false, remaining: 0, reason: "limited" });
     expect(f.insert).not.toHaveBeenCalled();
   });
 
-  it("fails open when the count query errors", async () => {
+  it("fails closed when the count query errors", async () => {
     const f = fake(null, { message: "down" });
-    expect((await checkAndRecordShare(f.client, "h", now)).allowed).toBe(true);
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await checkAndRecordShare(f.client, "h", now)).toEqual({ allowed: false, remaining: 0, reason: "unavailable" });
+    expect(f.insert).not.toHaveBeenCalled();
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
   });
 });

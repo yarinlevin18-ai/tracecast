@@ -3,11 +3,22 @@ import { getAdminClient, SharingNotConfigured } from "@/lib/supabase/admin";
 import { uploadTrace, type StoreClient } from "@/lib/share/store";
 import { checkAndRecordShare, hashIp, type LimitClient } from "@/lib/share/ratelimit";
 import { MAX_TRACE_BYTES, ValidationError, validateTrace } from "@/lib/share/validate";
+import { redactTrace } from "@/lib/share/redact";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
 const EXPIRY_CHOICES = new Set([7, 30]);
+
+/**
+ * The client address for the rate limiter. Vercel sets x-vercel-forwarded-for
+ * and x-real-ip from the connection, so those are preferred; x-forwarded-for
+ * is a fallback for other hosts, and only its first value is used.
+ */
+function clientIp(req: Request): string {
+  const first = (h: string) => req.headers.get(h)?.split(",")[0]?.trim() || "";
+  return first("x-vercel-forwarded-for") || first("x-real-ip") || first("x-forwarded-for") || "unknown";
+}
 
 export async function POST(req: Request) {
   const contentLength = Number(req.headers.get("content-length"));
@@ -34,6 +45,9 @@ export async function POST(req: Request) {
     if (err instanceof ValidationError) return NextResponse.json({ error: err.message }, { status: 400 });
     throw err;
   }
+  // The share dialog redacts in the browser, but a direct POST skips it, so
+  // the server applies the same patterns before anything is stored.
+  trace = redactTrace(trace).trace;
 
   let client: StoreClient;
   try {
@@ -44,11 +58,11 @@ export async function POST(req: Request) {
     throw err;
   }
 
-  // Vercel sets x-real-ip from the connection and rewrites x-forwarded-for, so
-  // neither can be spoofed there; behind another proxy, check its behaviour.
-  const ip = req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  const limit = await checkAndRecordShare(client as unknown as LimitClient, hashIp(ip, process.env.SHARE_IP_SALT || "tracecast"));
+  const limit = await checkAndRecordShare(client as unknown as LimitClient, hashIp(clientIp(req), process.env.SHARE_IP_SALT || "tracecast"));
   if (!limit.allowed) {
+    if (limit.reason === "unavailable") {
+      return NextResponse.json({ error: "Sharing is briefly unavailable. Try again in a minute." }, { status: 503 });
+    }
     return NextResponse.json({ error: "Too many shares from this network. Try again in an hour." }, { status: 429 });
   }
 
