@@ -2,9 +2,6 @@
 
 > Built by **Yarin Levin** · [yarinlevin.site](https://yarinlevin.site)
 
-<!-- Demo GIF: save it as docs/demo.gif, then remove the comment markers on the next line. -->
-<!-- ![Demo](docs/demo.gif) -->
-
 Replay your agent runs like a screen recording.
 
 Drop a Claude Code session file and get a polished, animated replay with a
